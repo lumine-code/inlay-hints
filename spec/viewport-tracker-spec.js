@@ -131,21 +131,38 @@ describe("ViewportTracker layout changes", () => {
     expect(events[0].range).toEqual(before);
   });
 
-  it("checks the initial reveal against measurements from before attachment", async () => {
+  it("fetches the fallback range before attachment and defers viewport checks until reveal", async () => {
     const workspaceElement = lumine.workspace.getElement();
     workspaceElement.remove();
     expect(element.isVisible()).toBeFalse();
+    const geometry = spyOn(element, "onDidChangeScrollGeometry").and.callThrough();
     spyOn(editor, "getFirstVisibleScreenRow").and.returnValue(Number.NaN);
     spyOn(editor, "getLastVisibleScreenRow").and.returnValue(Number.NaN);
-    await track();
-    expect(tracker.rangeForEditor(editor)).toEqual([0, 50]);
-    jasmine.attachToDOM(workspaceElement);
-    editor.getFirstVisibleScreenRow.and.returnValue(150);
-    editor.getLastVisibleScreenRow.and.returnValue(170);
-    expect(events.length).toBe(0);
-    advanceClock(150);
-    expect(events.length).toBe(1);
-    expect(events[0].range).toEqual([100, 220]);
+    const mainModule = await track();
+    lumine.config.set("inlay-hints.enabled", true);
+    const request = jasmine.createSpy("request hints").and.returnValue([]);
+    const provider = mainModule.consumeInlayHints({ inlayHints: request });
+    try {
+      expect(request.calls.mostRecent().args.slice(0, 2)).toEqual([editor, [0, 50]]);
+      expect(geometry).not.toHaveBeenCalled();
+      styles = lumine.styles.addStyleSheet("lumine-text-editor { opacity: 1; }", {
+        priority: 1000,
+      });
+      expect(tracker.states.get(editor).rangeTimer).toBeNull();
+
+      jasmine.attachToDOM(workspaceElement);
+      expect(geometry.calls.count()).toBe(1);
+      editor.getFirstVisibleScreenRow.and.returnValue(150);
+      editor.getLastVisibleScreenRow.and.returnValue(170);
+      expect(events.length).toBe(0);
+      advanceClock(150);
+      expect(events.length).toBe(1);
+      expect(events[0].range).toEqual([100, 220]);
+      expect(request.calls.count()).toBe(2);
+      expect(request.calls.mostRecent().args.slice(0, 2)).toEqual([editor, [100, 220]]);
+    } finally {
+      provider.dispose();
+    }
   });
 
   it("keeps the stopped-changing debounce for ordinary edits", async () => {
