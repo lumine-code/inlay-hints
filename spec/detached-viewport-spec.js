@@ -1,82 +1,80 @@
+const path = require("node:path");
+
 describe("Viewport tracking across editor windows", () => {
   // Analysis fixtures use a real grammar; None deliberately disables this package.
   beforeEach(async () => {
-    await lumine.packages.activatePackage("language-text");
+    const grammarPackage = await lumine.packages.activatePackage("language-text");
+    await grammarPackage.resourceLoadPromise;
   });
 
-  let editor, tracker, extra, mainObservers;
+  let editor, element, tracker, extra;
 
   beforeEach(async () => {
-    jasmine.attachToDOM(lumine.workspace.getElement());
+    const workspaceElement = lumine.workspace.getElement();
+    workspaceElement.style.width = "800px";
+    workspaceElement.style.height = "400px";
+    jasmine.attachToDOM(workspaceElement);
     editor = await lumine.workspace.open();
+    element = editor.getElement();
+    element.setUpdatedSynchronously(true);
     editor.setText("x\n".repeat(300));
     advanceClock(editor.getBuffer().stoppedChangingDelay + 1);
-    spyOn(editor, "getFirstVisibleScreenRow").and.returnValue(0);
-    spyOn(editor, "getLastVisibleScreenRow").and.returnValue(20);
     extra = await lumine.workspace.openEditorWindow({ show: false });
-    mainObservers = [];
-    spyOn(window, "IntersectionObserver").and.callFake(function (callback) {
-      const observer = { callback, observe() {}, disconnect: jasmine.createSpy("disconnect") };
-      mainObservers.push(observer);
-      return observer;
-    });
-    const ViewportTracker = require("../lib/viewport-tracker");
-    tracker = new ViewportTracker();
+    const pack = await lumine.packages.activatePackage(path.join(__dirname, ".."));
+    tracker = pack.mainModule.manager.tracker;
+    advanceClock(150);
   });
 
   afterEach(async () => {
-    tracker.dispose();
+    await lumine.packages.deactivatePackage("inlay-hints");
     await lumine.workspace.discardEditorWindows();
   });
 
-  it("rebinds viewport observers and scroll timers to the editor's new window", async () => {
-    const target = extra.getDOMWindow();
-    const observe = jasmine.createSpy("observe in destination");
-    const intersection = spyOn(target, "IntersectionObserver").and.callFake(function () {
-      return { observe, disconnect() {} };
-    });
-    const resize = spyOn(target, "ResizeObserver").and.callThrough();
-    await lumine.workspace.movePaneItem(editor, {
+  function moveToExtraWindow() {
+    return lumine.workspace.movePaneItem(editor, {
       targetPane: extra.getEditorContainer().getActivePane(),
     });
-    expect(mainObservers[0].disconnect).toHaveBeenCalled();
-    expect(intersection).toHaveBeenCalled();
-    expect(observe).toHaveBeenCalledWith(editor.getElement());
-    expect(resize).toHaveBeenCalled();
-    const timer = spyOn(target, "setTimeout").and.callThrough();
-    tracker.scheduleEmit(tracker.states.get(editor));
-    expect(timer).toHaveBeenCalled();
+  }
+
+  it("catches up once in the destination when visibility changes before attachment", async () => {
+    const target = extra.getDOMWindow();
+    const destinationTimers = spyOn(target, "setTimeout").and.callThrough();
+    const scheduleRangeCheck = spyOn(tracker, "scheduleRangeCheck").and.callThrough();
+    await moveToExtraWindow();
+
+    const state = tracker.states.get(editor);
+    expect(element.ownerDocument.defaultView).toBe(target);
+    expect(element.isVisible()).toBeTrue();
+    expect(scheduleRangeCheck).toHaveBeenCalledOnceWith(state, true);
+    expect(state.rangeTimer).not.toBeNull();
+    expect(destinationTimers.calls.all().map((call) => call.returnValue)).toContain(
+      state.rangeTimer,
+    );
   });
 
-  it("retires scroll callbacks queued in the source window before transfer", async () => {
-    const timer = spyOn(window, "setTimeout").and.callThrough();
+  it("cancels source scroll and geometry checks across a round trip", async () => {
+    const originalPane = lumine.workspace.paneForItem(editor);
+    const sourceTimers = spyOn(window, "setTimeout").and.callThrough();
+    const clearSourceTimeout = spyOn(window, "clearTimeout").and.callThrough();
+    const component = element.getComponent();
+    component.refs.clientContainer.style.height = "600px";
+    component.didResize();
+    element.setScrollTop(100 * component.getLineHeight());
+
     const state = tracker.states.get(editor);
-    tracker.rangeForEditor(editor);
-    tracker.scheduleEmit(state);
-    const callback = timer.calls.mostRecent().args[0];
-    await lumine.workspace.movePaneItem(editor, {
-      targetPane: extra.getEditorContainer().getActivePane(),
-    });
-    editor.getLastVisibleScreenRow.and.returnValue(100);
+    const sourceTimerIds = [state.timer, state.rangeTimer];
+    expect(sourceTimerIds.every((id) => id != null)).toBeTrue();
+    const callbacks = sourceTimerIds.map(
+      (id) => sourceTimers.calls.all().find((call) => call.returnValue === id).args[0],
+    );
     const stale = jasmine.createSpy("stale viewport");
     tracker.onDidBecomeStale(stale);
-    callback();
-    expect(stale).not.toHaveBeenCalled();
-  });
+    await moveToExtraWindow();
+    for (const id of sourceTimerIds) expect(clearSourceTimeout).toHaveBeenCalledWith(id);
 
-  it("ignores a source-window observer after a round trip back to that window", async () => {
-    const originalPane = lumine.workspace.paneForItem(editor);
-    const obsoleteObserver = mainObservers[0];
-    await lumine.workspace.movePaneItem(editor, {
-      targetPane: extra.getEditorContainer().getActivePane(),
-    });
     await lumine.workspace.movePaneItem(editor, { targetPane: originalPane });
-    advanceClock(200);
-    editor.getLastVisibleScreenRow.and.returnValue(100);
-    const stale = jasmine.createSpy("stale from retired observer");
-    tracker.onDidBecomeStale(stale);
-    obsoleteObserver.callback([{ intersectionRect: { width: 800, height: 400 } }]);
-    advanceClock(200);
+    stale.calls.reset();
+    for (const callback of callbacks) callback();
     expect(stale).not.toHaveBeenCalled();
   });
 });
