@@ -412,6 +412,7 @@ describe("ViewportTracker", () => {
 
   it("emits a clamped buffer-row range once scrolling settles", async () => {
     viewportTracker = new ViewportTracker();
+    viewportTracker.watchEditor(editor);
     const events = [];
     viewportTracker.onDidBecomeStale((event) => events.push(event));
     const element = editor.getElement();
@@ -442,6 +443,7 @@ describe("ViewportTracker", () => {
 
   it("emits when the buffer stops changing", async () => {
     viewportTracker = new ViewportTracker();
+    viewportTracker.watchEditor(editor);
     const events = [];
     viewportTracker.onDidBecomeStale((event) => events.push(event));
     editor.setTextInBufferRange(

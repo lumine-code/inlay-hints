@@ -44,6 +44,24 @@ describe("ViewportTracker layout changes", () => {
     component.didResize();
   }
 
+  it("uses one editor subscription and releases the viewport on editor destruction", async () => {
+    const discovery = spyOn(lumine.workspace, "observeTextEditors").and.callThrough();
+    const destruction = spyOn(editor, "onDidDestroy").and.callThrough();
+    const { manager } = await track();
+    expect(discovery).toHaveBeenCalledTimes(1);
+    expect(destruction).toHaveBeenCalledTimes(1);
+
+    const viewport = tracker.states.get(editor);
+    resizeViewport(600);
+    expect(viewport.rangeTimer).not.toBeNull();
+    editor.destroy();
+    expect(manager.states.has(editor)).toBeFalse();
+    expect(tracker.states.has(editor)).toBeFalse();
+    expect(viewport.rangeTimer).toBeNull();
+    advanceClock(150);
+    expect(events).toEqual([]);
+  });
+
   it("refetches newly exposed rows after folding without scrolling", async () => {
     await track();
     const before = tracker.rangeForEditor(editor);
