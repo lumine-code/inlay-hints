@@ -39,17 +39,18 @@ describe("Viewport tracking across editor windows", () => {
   it("catches up once in the destination when visibility changes before attachment", async () => {
     const target = extra.getDOMWindow();
     const destinationTimers = spyOn(target, "setTimeout").and.callThrough();
-    const scheduleRangeCheck = spyOn(tracker, "scheduleRangeCheck").and.callThrough();
+    const stale = jasmine.createSpy("stale viewport");
+    tracker.onDidBecomeStale(stale);
     await moveToExtraWindow();
 
-    const state = tracker.states.get(editor);
     expect(element.ownerDocument.defaultView).toBe(target);
     expect(element.isVisible()).toBeTrue();
-    expect(scheduleRangeCheck).toHaveBeenCalledOnceWith(state, true);
-    expect(state.rangeTimer).not.toBeNull();
-    expect(destinationTimers.calls.all().map((call) => call.returnValue)).toContain(
-      state.rangeTimer,
-    );
+    expect(stale).not.toHaveBeenCalled();
+    const timer = tracker.states.get(editor).timer;
+    const catchUp = destinationTimers.calls.all().find((call) => call.returnValue === timer);
+    expect(catchUp?.args[1]).toBe(150);
+    catchUp?.args[0]();
+    expect(stale).toHaveBeenCalledOnceWith({ editor, range: tracker.rangeForEditor(editor) });
   });
 
   it("cancels source scroll and geometry checks across a round trip", async () => {
@@ -61,20 +62,17 @@ describe("Viewport tracking across editor windows", () => {
     component.didResize();
     element.setScrollTop(100 * component.getLineHeight());
 
-    const state = tracker.states.get(editor);
-    const sourceTimerIds = [state.timer, state.rangeTimer];
-    expect(sourceTimerIds.every((id) => id != null)).toBeTrue();
-    const callbacks = sourceTimerIds.map(
-      (id) => sourceTimers.calls.all().find((call) => call.returnValue === id).args[0],
-    );
+    const pending = tracker.states.get(editor).timer;
+    const scheduled = sourceTimers.calls.all().filter((call) => call.args[1] === 150);
+    expect(scheduled.map((call) => call.returnValue)).toContain(pending);
     const stale = jasmine.createSpy("stale viewport");
     tracker.onDidBecomeStale(stale);
     await moveToExtraWindow();
-    for (const id of sourceTimerIds) expect(clearSourceTimeout).toHaveBeenCalledWith(id);
+    expect(clearSourceTimeout).toHaveBeenCalledWith(pending);
 
     await lumine.workspace.movePaneItem(editor, { targetPane: originalPane });
     stale.calls.reset();
-    for (const callback of callbacks) callback();
+    for (const call of scheduled) call.args[0]();
     expect(stale).not.toHaveBeenCalled();
   });
 });

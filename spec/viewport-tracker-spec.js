@@ -53,13 +53,34 @@ describe("ViewportTracker layout changes", () => {
 
     const viewport = tracker.states.get(editor);
     resizeViewport(600);
-    expect(viewport.rangeTimer).not.toBeNull();
+    expect(viewport.timer).not.toBeNull();
     editor.destroy();
     expect(manager.states.has(editor)).toBeFalse();
     expect(tracker.states.has(editor)).toBeFalse();
-    expect(viewport.rangeTimer).toBeNull();
+    expect(viewport.timer).toBeNull();
     advanceClock(150);
     expect(events).toEqual([]);
+  });
+
+  it("ignores an editor destroyed by an earlier workspace observer", async () => {
+    const retired = lumine.workspace.buildTextEditor();
+    const destroyOnArrival = lumine.workspace.observeTextEditors((target) => {
+      if (target === retired) target.destroy();
+    });
+    try {
+      const { manager } = await track();
+      // The pane also observes that the item disappeared during registration.
+      expect(() => lumine.workspace.getActivePane().addItem(retired)).toThrowMatching(
+        (error) => error.code === "ITEM_UNAVAILABLE",
+      );
+
+      expect(retired.isDestroyed()).toBeTrue();
+      expect(manager.states.has(retired)).toBeFalse();
+      expect(tracker.states.has(retired)).toBeFalse();
+    } finally {
+      destroyOnArrival.dispose();
+      retired.destroy();
+    }
   });
 
   it("refetches newly exposed rows after folding without scrolling", async () => {
@@ -120,6 +141,20 @@ describe("ViewportTracker layout changes", () => {
     expect(events[0].range).toEqual(tracker.rangeForEditor(editor));
   });
 
+  it("waits for the last scroll before requesting its range", async () => {
+    await track();
+    const lineHeight = element.component.getLineHeight();
+    element.setScrollTop(80 * lineHeight);
+    advanceClock(100);
+    element.setScrollTop(160 * lineHeight);
+
+    advanceClock(50);
+    expect(events).toEqual([]);
+    advanceClock(100);
+    expect(events.map(({ range }) => range)).toEqual([tracker.rangeForEditor(editor)]);
+    expect(events[0].range[0]).toBeGreaterThan(50);
+  });
+
   it("refetches when a font stylesheet exposes more unwrapped rows", async () => {
     await track();
     const before = tracker.rangeForEditor(editor);
@@ -133,14 +168,24 @@ describe("ViewportTracker layout changes", () => {
     expect(events[0].range[1]).toBeGreaterThan(before[1]);
   });
 
-  it("refreshes a revealed editor even when its row range stays the same", async () => {
+  it("defers hidden style and text updates until a reveal with the same range", async () => {
+    // setText leaves the caret at EOF. Edit the visible prefix so revealing
+    // the caret cannot scroll the editor to a different part of the buffer.
+    editor.setCursorBufferPosition([0, 0], { autoscroll: false });
     await track();
     const before = tracker.rangeForEditor(editor);
     const component = element.getComponent();
     element.style.display = "none";
     component.didHide();
-    advanceClock(150);
+    const readRange = spyOn(editor, "getVisibleBufferRowRange").and.callThrough();
+    styles = lumine.styles.addStyleSheet("lumine-text-editor { opacity: 1; }", {
+      priority: 1000,
+    });
+    editor.insertText("y");
+    expect(editor.lineTextForBufferRow(0)).toBe("yx");
+    advanceClock(editor.getBuffer().stoppedChangingDelay + 1);
     expect(events.length).toBe(0);
+    expect(readRange).not.toHaveBeenCalled();
     element.style.removeProperty("display");
     component.didShow();
     expect(events.length).toBe(0);
@@ -166,7 +211,7 @@ describe("ViewportTracker layout changes", () => {
       styles = lumine.styles.addStyleSheet("lumine-text-editor { opacity: 1; }", {
         priority: 1000,
       });
-      expect(tracker.states.get(editor).rangeTimer).toBeNull();
+      expect(tracker.states.get(editor).timer).toBeNull();
 
       jasmine.attachToDOM(workspaceElement);
       expect(geometry.calls.count()).toBe(1);
@@ -196,6 +241,18 @@ describe("ViewportTracker layout changes", () => {
     expect(events.length).toBe(0);
     advanceClock(editor.getBuffer().stoppedChangingDelay + 1);
     expect(events.length).toBe(1);
+  });
+
+  it("requests an explicitly scrolled viewport while an edit is still debouncing", async () => {
+    await track();
+    editor.insertText("y");
+    element.setScrollTop(100 * element.component.getLineHeight());
+
+    advanceClock(150);
+    expect(events.map(({ range }) => range)).toEqual([tracker.rangeForEditor(editor)]);
+    expect(events[0].range[0]).toBeGreaterThan(0);
+    advanceClock(editor.getBuffer().stoppedChangingDelay);
+    expect(events.length).toBe(2);
   });
 
   it("disposes pending layout checks and editor event subscriptions", async () => {
