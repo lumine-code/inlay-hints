@@ -1,8 +1,15 @@
+const { describe, beforeEach, afterEach, it } = require("node:test");
+let tick;
+beforeEach((t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"] });
+  tick = (ms) => t.mock.timers.tick(ms);
+});
+const assert = require("node:assert/strict");
 const os = require("os");
 const path = require("path");
 const { CompositeDisposable, Emitter } = require("lumine");
 
-const packageRoot = path.join(__dirname, "..");
+const packageRoot = path.join(__dirname, "../..");
 
 // Flushes pending microtasks so the fetch chains settle without advancing the
 // fake clock.
@@ -32,13 +39,13 @@ describe("inlay-hints", () => {
     const workspaceElement = lumine.workspace.getElement();
     workspaceElement.style.width = "800px";
     workspaceElement.style.height = "400px";
-    jasmine.attachToDOM(workspaceElement);
+    globalThis.attachToDOM(workspaceElement);
     disposables = new CompositeDisposable();
     lumine.notifications.clear();
 
     editor = await lumine.workspace.open(path.join(os.tmpdir(), "inlay-hints-example.js"));
     editor.setText("const sum = add(first, second);\n\nlet x = 5;\n");
-    advanceClock(editor.getBuffer().stoppedChangingDelay + 1);
+    tick(editor.getBuffer().stoppedChangingDelay + 1);
 
     const pack = await lumine.packages.activatePackage(packageRoot);
     mainModule = pack.mainModule;
@@ -71,22 +78,26 @@ describe("inlay-hints", () => {
     return provider;
   }
 
-  it("clears hints and suspends providers for None until a grammar is selected", async () => {
+  it("clears hints and suspends providers for None until a grammar is selected", async (t) => {
     const grammar = editor.getGrammar();
-    const inlayHints = jasmine.createSpy("hints").and.returnValue([hintAt(0, 11, ": number")]);
+    const inlayHints = t.mock.fn(
+      ((value) => () => {
+        return value;
+      })([hintAt(0, 11, ": number")]),
+    );
     addProvider({ inlayHints });
     await microtasks();
-    expect(entries().length).toBe(1);
-    const calls = inlayHints.calls.count();
+    assert.equal(entries().length, 1);
+    const calls = inlayHints.mock.callCount();
     editor.setGrammar(lumine.grammars.nullGrammar);
-    expect(lumine.commands.canDispatch(editor.getElement(), "inlay-hints:refresh")).toBeFalse();
+    assert.equal(lumine.commands.canDispatch(editor.getElement(), "inlay-hints:refresh"), false);
     await manager.fetch(stateFor(), wholeBuffer());
-    expect(entries()).toEqual([]);
-    expect(inlayHints.calls.count()).toBe(calls);
+    assert.deepEqual(entries(), []);
+    assert.equal(inlayHints.mock.callCount(), calls);
     editor.setGrammar(grammar);
     await microtasks();
-    expect(inlayHints.calls.count()).toBeGreaterThan(calls);
-    expect(entries().length).toBe(1);
+    assert.ok(inlayHints.mock.callCount() > calls);
+    assert.equal(entries().length, 1);
   });
 
   it("renders labels through the CSS custom property, skipping empty lines", async () => {
@@ -95,28 +106,28 @@ describe("inlay-hints", () => {
     });
     await microtasks();
     const span = editor.getElement().querySelector(".line .inlay-hints");
-    expect(span).not.toBeNull();
-    expect(span.style.getPropertyValue("--inlay-hints-text")).toBe('": number"');
-    expect(span.classList.contains("inlay-hints-pad-left")).toBe(true);
-    expect(span.classList.contains("inlay-hints-pad-right")).toBe(false);
+    assert.notEqual(span, null);
+    assert.equal(span.style.getPropertyValue("--inlay-hints-text"), '": number"');
+    assert.equal(span.classList.contains("inlay-hints-pad-left"), true);
+    assert.equal(span.classList.contains("inlay-hints-pad-right"), false);
     // The hint on the empty line cannot span a character and is dropped.
-    expect(stateFor().hints.size).toBe(1);
+    assert.equal(stateFor().hints.size, 1);
   });
 
   it("uses the ::after variant for hints at the end of a line", async () => {
     addProvider({ inlayHints: () => [hintAt(2, 10, " -> int")] });
     await microtasks();
     const span = editor.getElement().querySelector(".line .inlay-hints-after");
-    expect(span).not.toBeNull();
-    expect(span.style.getPropertyValue("--inlay-hints-after-text")).toBe('" -> int"');
-    expect(entries()[0].marker.getBufferRange().toString()).toBe("[(2, 9) - (2, 10)]");
+    assert.notEqual(span, null);
+    assert.equal(span.style.getPropertyValue("--inlay-hints-after-text"), '" -> int"');
+    assert.equal(entries()[0].marker.getBufferRange().toString(), "[(2, 9) - (2, 10)]");
   });
 
   it("truncates labels beyond maxLabelLength", async () => {
     lumine.config.set("inlay-hints.maxLabelLength", 5);
     addProvider({ inlayHints: () => [hintAt(0, 6, "abcdefgh")] });
     await microtasks();
-    expect(entries()[0].properties.style["--inlay-hints-text"]).toBe(JSON.stringify("abcde…"));
+    assert.equal(entries()[0].properties.style["--inlay-hints-text"], JSON.stringify("abcde…"));
   });
 
   it("reuses markers and decoration properties across identical refetches", async () => {
@@ -130,14 +141,14 @@ describe("inlay-hints", () => {
     await microtasks();
     const state = stateFor();
     const before = new Map(state.hints);
-    expect(before.size).toBe(2);
+    assert.equal(before.size, 2);
     provider.invalidate();
     await microtasks();
-    expect(calls.length).toBe(2);
-    expect(state.hints.size).toBe(2);
+    assert.equal(calls.length, 2);
+    assert.equal(state.hints.size, 2);
     for (const [key, entry] of state.hints) {
-      expect(entry).toBe(before.get(key));
-      expect(entry.marker.isDestroyed()).toBe(false);
+      assert.equal(entry, before.get(key));
+      assert.equal(entry.marker.isDestroyed(), false);
     }
   });
 
@@ -151,19 +162,19 @@ describe("inlay-hints", () => {
     // What the viewport tracker calls once only the first rows are on screen.
     manager.fetch(state, [0, 1]);
     await microtasks();
-    expect(state.hints.size).toBe(1);
-    expect(entries()[0]).toBe(keep);
+    assert.equal(state.hints.size, 1);
+    assert.equal(entries()[0], keep);
   });
 
   it("drops every hint of a provider that declines, wherever it sits", async () => {
     let hints = [hintAt(0, 11, ": number"), hintAt(2, 4, "x:")];
     addProvider({ inlayHints: () => hints });
     await microtasks();
-    expect(stateFor().hints.size).toBe(2);
+    assert.equal(stateFor().hints.size, 2);
     hints = null;
     manager.fetch(stateFor(), [0, 1]);
     await microtasks();
-    expect(stateFor().hints.size).toBe(0);
+    assert.ok(stateFor().hints.size === 0);
   });
 
   it("keeps the hints on screen when a provider fails transiently", async () => {
@@ -179,9 +190,9 @@ describe("inlay-hints", () => {
     fail = true;
     provider.invalidate();
     await microtasks();
-    expect(entries().length).toBe(1);
-    expect(entries()[0]).toBe(before);
-    expect(before.marker.isDestroyed()).toBe(false);
+    assert.equal(entries().length, 1);
+    assert.equal(entries()[0], before);
+    assert.equal(before.marker.isDestroyed(), false);
   });
 
   it("merges the hints of every provider, rendering a duplicate once", async () => {
@@ -192,17 +203,17 @@ describe("inlay-hints", () => {
     });
     await microtasks();
     const state = stateFor();
-    expect(state.hints.size).toBe(3);
+    assert.equal(state.hints.size, 3);
     // The higher-priority provider is asked first, so it owns the shared hint.
     const shared = [...state.hints].find(([key]) => key.startsWith("0:11:"))[1];
-    expect(shared.provider).toBe(second);
+    assert.equal(shared.provider, second);
   });
 
   it("fetches for a provider registered after the editor was open", async () => {
-    expect(stateFor().hints.size).toBe(0);
+    assert.ok(stateFor().hints.size === 0);
     addProvider({ inlayHints: () => [hintAt(0, 11, ": number")] });
     await microtasks();
-    expect(stateFor().hints.size).toBe(1);
+    assert.equal(stateFor().hints.size, 1);
   });
 
   it("drops the hints of a provider whose subscription is disposed", async () => {
@@ -213,10 +224,10 @@ describe("inlay-hints", () => {
       inlayHints: () => [hintAt(0, 11, ": number")],
     });
     await microtasks();
-    expect(stateFor().hints.size).toBe(1);
+    assert.equal(stateFor().hints.size, 1);
     subscription.dispose();
     await microtasks();
-    expect(stateFor().hints.size).toBe(0);
+    assert.ok(stateFor().hints.size === 0);
   });
 
   it("honors a per-language scoped disable without asking the provider", async () => {
@@ -230,30 +241,30 @@ describe("inlay-hints", () => {
       },
     });
     await microtasks();
-    expect(calls.length).toBe(0);
-    expect(stateFor().hints.size).toBe(0);
+    assert.ok(calls.length === 0);
+    assert.ok(stateFor().hints.size === 0);
   });
 
   it("reacts immediately to a scoped-only setting change", async () => {
     addProvider({ inlayHints: () => [hintAt(0, 11, ": number")] });
     await microtasks();
-    expect(stateFor().hints.size).toBe(1);
+    assert.equal(stateFor().hints.size, 1);
 
     const rootScope = editor.getRootScopeDescriptor().getScopesArray()[0];
     lumine.config.set("inlay-hints.enabled", false, { scopeSelector: `.${rootScope}` });
     await microtasks();
-    expect(stateFor().hints.size).toBe(0);
+    assert.ok(stateFor().hints.size === 0);
   });
 
   describe("the commands", () => {
     it("toggles the global setting and refetches", async () => {
       addProvider({ inlayHints: () => [hintAt(0, 11, ": number")] });
       await microtasks();
-      expect(stateFor().hints.size).toBe(1);
+      assert.equal(stateFor().hints.size, 1);
       lumine.commands.dispatch(lumine.workspace.getElement(), "inlay-hints:toggle");
       await microtasks();
-      expect(lumine.config.get("inlay-hints.enabled")).toBe(false);
-      expect(stateFor().hints.size).toBe(0);
+      assert.equal(lumine.config.get("inlay-hints.enabled"), false);
+      assert.ok(stateFor().hints.size === 0);
     });
 
     it("warns when the language keeps a setting of its own", async () => {
@@ -262,8 +273,8 @@ describe("inlay-hints", () => {
       lumine.commands.dispatch(lumine.workspace.getElement(), "inlay-hints:toggle");
       await microtasks();
       const [notification] = lumine.notifications.getNotifications();
-      expect(notification.getType()).toBe("warning");
-      expect(notification.getMessage()).toContain("stay on for this language");
+      assert.equal(notification.getType(), "warning");
+      assert.ok(notification.getMessage().includes("stay on for this language"));
     });
 
     it("refreshes the active editor", async () => {
@@ -278,7 +289,7 @@ describe("inlay-hints", () => {
       const before = calls.length;
       lumine.commands.dispatch(editor.getElement(), "inlay-hints:refresh");
       await microtasks();
-      expect(calls.length).toBe(before + 1);
+      assert.equal(calls.length, before + 1);
     });
 
     it("refreshes the editor that dispatched the command", async () => {
@@ -294,22 +305,22 @@ describe("inlay-hints", () => {
       calls.length = 0;
       lumine.commands.dispatch(editor.getElement(), "inlay-hints:refresh");
       await microtasks();
-      expect(calls).toEqual([editor]);
+      assert.deepEqual(calls, [editor]);
     });
 
     it("explains why a disabled editor cannot be refreshed", () => {
       lumine.config.set("inlay-hints.enabled", false);
       lumine.commands.dispatch(editor.getElement(), "inlay-hints:refresh");
       const [notification] = lumine.notifications.getNotifications();
-      expect(notification.getType()).toBe("warning");
-      expect(notification.getMessage()).toContain("disabled for this language");
+      assert.equal(notification.getType(), "warning");
+      assert.ok(notification.getMessage().includes("disabled for this language"));
     });
 
     it("explains why a file without a provider cannot be refreshed", () => {
       lumine.commands.dispatch(editor.getElement(), "inlay-hints:refresh");
       const [notification] = lumine.notifications.getNotifications();
-      expect(notification.getType()).toBe("warning");
-      expect(notification.getMessage()).toContain("No inlay hints provider");
+      assert.equal(notification.getType(), "warning");
+      assert.ok(notification.getMessage().includes("No inlay hints provider"));
     });
   });
 
@@ -322,7 +333,7 @@ describe("inlay-hints", () => {
     // The labels are pseudo-element content and occupy no space until this
     // package's own stylesheet is loaded.
     const styles = lumine.themes.requireStylesheet(
-      path.join(__dirname, "..", "styles", "main.css"),
+      path.join(__dirname, "../..", "styles", "main.css"),
     );
     try {
       addProvider({ inlayHints: () => [hintAt(0, 11, ": number"), hintAt(2, 10, " -> int")] });
@@ -336,7 +347,7 @@ describe("inlay-hints", () => {
       ];
       for (const { selector, row, column, atEnd } of cases) {
         const span = element.querySelector(`.line ${selector}`);
-        expect(span).not.toBeNull();
+        assert.notEqual(span, null);
         // The label occupies the side of the decorated span the character does
         // not: ::before runs from the span's left edge up to the character,
         // ::after from the character's right edge to the span's.
@@ -347,11 +358,11 @@ describe("inlay-hints", () => {
         const to = atEnd ? spanRect.right : charEdge;
         const clientY = linesRect.top + anchor.top + component.getLineHeight() / 2;
         // Pixels the label draws that no character occupies...
-        expect(to - from).toBeGreaterThan(component.getBaseCharacterWidth());
+        assert.ok(to - from > component.getBaseCharacterWidth());
         // ...every one of which names the column the hint is anchored to.
         for (const clientX of [from + 1, (from + to) / 2, to - 1]) {
           const pixelPosition = component.pixelPositionForMouseEvent({ clientX, clientY });
-          expect(component.screenPositionForPixelPosition(pixelPosition).toArray()).toEqual([
+          assert.deepEqual(component.screenPositionForPixelPosition(pixelPosition).toArray(), [
             row,
             column,
           ]);
@@ -368,9 +379,9 @@ describe("inlay-hints", () => {
         });
         span.dispatchEvent(event);
         window.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
-        expect(editor.getCursorBufferPosition().toArray()).toEqual([row, column]);
+        assert.deepEqual(editor.getCursorBufferPosition().toArray(), [row, column]);
         // Nothing swallows the press, so it still begins a drag-selection.
-        expect(event.defaultPrevented).toBe(false);
+        assert.equal(event.defaultPrevented, false);
       }
     } finally {
       styles.dispose();
@@ -386,7 +397,7 @@ describe("inlay-hints", () => {
       },
     });
     await microtasks();
-    expect(calls[calls.length - 1]).toEqual(wholeBuffer());
+    assert.deepEqual(calls[calls.length - 1], wholeBuffer());
   });
 });
 
@@ -396,11 +407,11 @@ describe("ViewportTracker", () => {
   beforeEach(async () => {
     const textGrammarPackage = await lumine.packages.activatePackage("language-text");
     await textGrammarPackage.resourceLoadPromise;
-    ViewportTracker = require("../lib/viewport-tracker");
+    ViewportTracker = require("../../lib/viewport-tracker");
     const workspaceElement = lumine.workspace.getElement();
     workspaceElement.style.width = "800px";
     workspaceElement.style.height = "400px";
-    jasmine.attachToDOM(workspaceElement);
+    globalThis.attachToDOM(workspaceElement);
     editor = await lumine.workspace.open(path.join(os.tmpdir(), "viewport-tracker-example.js"));
     editor.setText("x\n".repeat(300));
   });
@@ -417,14 +428,14 @@ describe("ViewportTracker", () => {
     viewportTracker.onDidBecomeStale((event) => events.push(event));
     const element = editor.getElement();
     element.setScrollTop(100 * element.component.getLineHeight());
-    expect(events.length).toBe(0);
-    advanceClock(150);
-    expect(events.length).toBe(1);
-    expect(events[0].editor).toBe(editor);
+    assert.ok(events.length === 0);
+    tick(150);
+    assert.equal(events.length, 1);
+    assert.equal(events[0].editor, editor);
     const [start, end] = events[0].range;
-    expect(start).toBe(Math.max(0, editor.getFirstVisibleScreenRow() - 50));
-    expect(end).toBe(Math.min(300, editor.getLastVisibleScreenRow() + 50));
-    expect(start).toBeGreaterThan(0);
+    assert.equal(start, Math.max(0, editor.getFirstVisibleScreenRow() - 50));
+    assert.equal(end, Math.min(300, editor.getLastVisibleScreenRow() + 50));
+    assert.ok(start > 0);
   });
 
   it("reports the top of the buffer for an editor that has never been rendered", async () => {
@@ -433,11 +444,11 @@ describe("ViewportTracker", () => {
     // converting that to a screen position throws on an invalid Point.
     const hidden = await lumine.workspace.buildTextEditor();
     hidden.setText("x\n".repeat(300));
-    expect(hidden.getFirstVisibleScreenRow()).not.toBeGreaterThan(0);
+    assert.ok(!(hidden.getFirstVisibleScreenRow() > 0));
     const [start, end] = viewportTracker.rangeForEditor(hidden);
-    expect(start).toBe(0);
-    expect(Number.isFinite(end)).toBe(true);
-    expect(end).toBeGreaterThan(0);
+    assert.ok(start === 0);
+    assert.equal(Number.isFinite(end), true);
+    assert.ok(end > 0);
     hidden.destroy();
   });
 
@@ -453,8 +464,8 @@ describe("ViewportTracker", () => {
       ],
       "y",
     );
-    advanceClock(editor.getBuffer().stoppedChangingDelay + 1);
-    expect(events.length).toBe(1);
-    expect(events[0].range[0]).toBe(0);
+    tick(editor.getBuffer().stoppedChangingDelay + 1);
+    assert.equal(events.length, 1);
+    assert.ok(events[0].range[0] === 0);
   });
 });

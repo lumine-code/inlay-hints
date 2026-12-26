@@ -1,8 +1,15 @@
+const { describe, beforeEach, afterEach, it } = require("node:test");
+let tick;
+beforeEach((t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"] });
+  tick = (ms) => t.mock.timers.tick(ms);
+});
+const assert = require("node:assert/strict");
 const os = require("os");
 const path = require("path");
 const { CompositeDisposable, Emitter } = require("lumine");
 
-const packageRoot = path.join(__dirname, "..");
+const packageRoot = path.join(__dirname, "../..");
 
 async function microtasks(count = 40) {
   for (let i = 0; i < count; i++) await Promise.resolve();
@@ -36,11 +43,11 @@ describe("inlay-hints reconciliation", () => {
     const workspaceElement = lumine.workspace.getElement();
     workspaceElement.style.width = "800px";
     workspaceElement.style.height = "400px";
-    jasmine.attachToDOM(workspaceElement);
+    globalThis.attachToDOM(workspaceElement);
     disposables = new CompositeDisposable();
     editor = await lumine.workspace.open(path.join(os.tmpdir(), "inlay-hints-reconciliation.js"));
     editor.setText("const sum = add(first, second);\n\nlet x = 5;\n");
-    advanceClock(editor.getBuffer().stoppedChangingDelay + 1);
+    tick(editor.getBuffer().stoppedChangingDelay + 1);
 
     const pack = await lumine.packages.activatePackage(packageRoot);
     mainModule = pack.mainModule;
@@ -84,14 +91,14 @@ describe("inlay-hints reconciliation", () => {
       ],
       "x",
     );
-    expect(oldMarker.isValid()).toBe(false);
+    assert.equal(oldMarker.isValid(), false);
     provider.invalidate();
     await microtasks();
 
-    expect(entries()[0].marker.isValid()).toBe(true);
-    expect(entries()[0].marker).not.toBe(oldMarker);
-    expect(entries()[0].marker.getBufferRange().toString()).toBe("[(0, 11) - (0, 12)]");
-    expect(editor.getElement().querySelector(".line .inlay-hints")).not.toBeNull();
+    assert.equal(entries()[0].marker.isValid(), true);
+    assert.notEqual(entries()[0].marker, oldMarker);
+    assert.equal(entries()[0].marker.getBufferRange().toString(), "[(0, 11) - (0, 12)]");
+    assert.notEqual(editor.getElement().querySelector(".line .inlay-hints"), null);
   });
 
   it("does not reuse a moved marker for a hint at its old position", async () => {
@@ -107,7 +114,7 @@ describe("inlay-hints reconciliation", () => {
     provider.invalidate();
     await microtasks();
 
-    expect(entries()[0].marker.getBufferRange().toString()).toBe("[(0, 11) - (0, 12)]");
+    assert.equal(entries()[0].marker.getBufferRange().toString(), "[(0, 11) - (0, 12)]");
   });
 
   it("reuses a valid moved marker when the returned anchor moved with it", async () => {
@@ -126,9 +133,9 @@ describe("inlay-hints reconciliation", () => {
     provider.invalidate();
     await microtasks();
 
-    expect(entries()[0].marker).toBe(oldMarker);
-    expect(oldMarker.isValid()).toBe(true);
-    expect(oldMarker.getBufferRange().toString()).toBe("[(0, 12) - (0, 13)]");
+    assert.equal(entries()[0].marker, oldMarker);
+    assert.equal(oldMarker.isValid(), true);
+    assert.equal(oldMarker.getBufferRange().toString(), "[(0, 12) - (0, 13)]");
   });
 
   it("rejects an async response as soon as the buffer changes", async () => {
@@ -152,7 +159,7 @@ describe("inlay-hints reconciliation", () => {
     // be rejected while the user is still typing.
     await microtasks();
 
-    expect(stateFor().hints.size).toBe(0);
+    assert.ok(stateFor().hints.size === 0);
   });
 
   it("refetches path-dependent hints after a rename with unchanged text and grammar", async () => {
@@ -169,10 +176,11 @@ describe("inlay-hints reconciliation", () => {
     editor.getBuffer().setPath(newPath);
     await microtasks();
 
-    expect(editor.getText()).toBe(text);
-    expect(editor.getGrammar()).toBe(grammar);
-    expect(calls).toContain(newPath);
-    expect(contentAt(editor.getElement().querySelector(".line .inlay-hints"), "::before")).toBe(
+    assert.equal(editor.getText(), text);
+    assert.equal(editor.getGrammar(), grammar);
+    assert.ok(calls.includes(newPath));
+    assert.equal(
+      contentAt(editor.getElement().querySelector(".line .inlay-hints"), "::before"),
       "after:",
     );
   });
@@ -192,14 +200,15 @@ describe("inlay-hints reconciliation", () => {
     editor.getBuffer().setPath(newPath);
     await microtasks();
     const current = requests.findLast((request) => request.path === newPath);
-    expect(current).toBeDefined();
+    assert.notEqual(current, undefined);
     if (!current) return;
     current.resolve([hintAt(0, 11, "current:")]);
     await microtasks();
     previous.resolve([hintAt(0, 11, "stale:")]);
     await microtasks();
 
-    expect(contentAt(editor.getElement().querySelector(".line .inlay-hints"), "::before")).toBe(
+    assert.equal(
+      contentAt(editor.getElement().querySelector(".line .inlay-hints"), "::before"),
       "current:",
     );
   });
@@ -212,8 +221,8 @@ describe("inlay-hints reconciliation", () => {
     await manager.fetch(stateFor(), [0, 0]);
     await microtasks();
 
-    expect(entries().length).toBe(1);
-    expect(entries()[0].marker.getStartBufferPosition().row).toBe(0);
+    assert.equal(entries().length, 1);
+    assert.ok(entries()[0].marker.getStartBufferPosition().row === 0);
   });
 
   it("renders distinct labels supplied at the same anchor", async () => {
@@ -222,8 +231,8 @@ describe("inlay-hints reconciliation", () => {
     const spans = [...editor.getElement().querySelectorAll(".line .inlay-hints")];
     const visibleText = spans.map((span) => contentAt(span, "::before")).join("");
 
-    expect(visibleText).toContain("type:");
-    expect(visibleText).toContain("parameter:");
+    assert.ok(visibleText.includes("type:"));
+    assert.ok(visibleText.includes("parameter:"));
   });
 
   it("retains a failed provider's grouped label while the other provider changes or removes its label", async () => {
@@ -241,12 +250,12 @@ describe("inlay-hints reconciliation", () => {
     await microtasks();
 
     let span = editor.getElement().querySelector(".line .inlay-hints");
-    expect(contentAt(span, "::before")).toBe("type:new:");
+    assert.equal(contentAt(span, "::before"), "type:new:");
     hints = [];
     first.invalidate();
     await microtasks();
     span = editor.getElement().querySelector(".line .inlay-hints");
-    expect(contentAt(span, "::before")).toBe("type:");
+    assert.equal(contentAt(span, "::before"), "type:");
   });
 
   it("removes a disposed provider's grouped label while the remaining provider has a pending request", async () => {
@@ -264,10 +273,11 @@ describe("inlay-hints reconciliation", () => {
     await microtasks();
 
     const span = editor.getElement().querySelector(".line .inlay-hints");
-    expect(contentAt(span, "::before")).toBe("kept:");
+    assert.equal(contentAt(span, "::before"), "kept:");
     for (const resolve of resolves) resolve([hintAt(0, 11, "kept:")]);
     await microtasks();
-    expect(contentAt(editor.getElement().querySelector(".line .inlay-hints"), "::before")).toBe(
+    assert.equal(
+      contentAt(editor.getElement().querySelector(".line .inlay-hints"), "::before"),
       "kept:",
     );
   });
@@ -278,9 +288,9 @@ describe("inlay-hints reconciliation", () => {
     await microtasks();
     const span = editor.getElement().querySelector(".line .inlay-hints.inlay-hints-after");
 
-    expect(span).not.toBeNull();
-    expect(contentAt(span, "::before")).toBe("before:");
-    expect(contentAt(span, "::after")).toBe(":after");
+    assert.notEqual(span, null);
+    assert.equal(contentAt(span, "::before"), "before:");
+    assert.equal(contentAt(span, "::after"), ":after");
   });
 
   it("applies padding independently before the last character and after the line", async () => {
@@ -294,10 +304,10 @@ describe("inlay-hints reconciliation", () => {
     const before = getComputedStyle(span, "::before");
     const after = getComputedStyle(span, "::after");
 
-    expect(parseFloat(before.marginLeft)).toBeGreaterThan(1);
-    expect(parseFloat(before.marginRight)).toBe(1);
-    expect(parseFloat(after.marginLeft)).toBe(1);
-    expect(parseFloat(after.marginRight)).toBeGreaterThan(1);
+    assert.ok(parseFloat(before.marginLeft) > 1);
+    assert.equal(parseFloat(before.marginRight), 1);
+    assert.equal(parseFloat(after.marginLeft), 1);
+    assert.ok(parseFloat(after.marginRight) > 1);
   });
 
   it("truncates labels without splitting an emoji's surrogate pair", async () => {
@@ -306,7 +316,7 @@ describe("inlay-hints reconciliation", () => {
     await microtasks();
     const span = editor.getElement().querySelector(".line .inlay-hints");
 
-    expect(contentAt(span, "::before")).toBe("x😀…");
+    assert.equal(contentAt(span, "::before"), "x😀…");
   });
 
   it("preserves CSS control characters, quotes and backslashes in labels", async () => {
@@ -315,10 +325,10 @@ describe("inlay-hints reconciliation", () => {
     await microtasks();
     const span = editor.getElement().querySelector(".line .inlay-hints");
 
-    expect(contentAt(span, "::before")).toBe(label);
+    assert.equal(contentAt(span, "::before"), label);
   });
 
-  it("does not render a pending response after the package is deactivated", async () => {
+  it("does not render a pending response after the package is deactivated", async (testContext) => {
     let resolve;
     addProvider(
       () =>
@@ -328,14 +338,14 @@ describe("inlay-hints reconciliation", () => {
     );
     await microtasks();
     const state = stateFor();
-    const render = spyOn(manager, "render").and.callThrough();
+    const render = testContext.mock.method(manager, "render");
     await lumine.packages.deactivatePackage("inlay-hints");
     resolve([hintAt(0, 11, ": late")]);
     await microtasks();
 
-    expect(render).not.toHaveBeenCalled();
-    expect(state.hints.size).toBe(0);
-    expect(manager.states.size).toBe(0);
-    expect(editor.getElement().querySelector(".line .inlay-hints")).toBeNull();
+    assert.equal(render.mock.callCount(), 0);
+    assert.ok(state.hints.size === 0);
+    assert.ok(manager.states.size === 0);
+    assert.equal(editor.getElement().querySelector(".line .inlay-hints"), null);
   });
 });

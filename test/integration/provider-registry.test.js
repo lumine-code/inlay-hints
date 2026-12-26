@@ -1,5 +1,7 @@
+const { describe, beforeEach, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
 const { Emitter } = require("lumine");
-const ProviderRegistry = require("../lib/provider-registry");
+const ProviderRegistry = require("../../lib/provider-registry");
 
 describe("ProviderRegistry", () => {
   let registry, emitter;
@@ -16,55 +18,53 @@ describe("ProviderRegistry", () => {
 
   const editorFor = (scopeName) => ({ getGrammar: () => ({ scopeName }) });
 
-  it("keeps duplicate registrations independent while exposing and subscribing once", () => {
+  it("keeps duplicate registrations independent while exposing and subscribing once", (t) => {
     const provider = {
       inlayHints: () => [],
-      onDidInvalidate: jasmine
-        .createSpy("subscribe")
-        .and.callFake((fn) => emitter.on("invalidate", fn)),
+      onDidInvalidate: t.mock.fn((fn) => emitter.on("invalidate", fn)),
     };
-    const changed = jasmine.createSpy("changed");
-    const invalidated = jasmine.createSpy("invalidated");
+    const changed = t.mock.fn();
+    const invalidated = t.mock.fn();
     registry.onDidChange(changed);
     registry.onDidInvalidate(invalidated);
 
     const first = registry.addProvider(provider);
     const second = registry.addProvider(provider);
-    expect(registry.getAllProvidersForEditor(editorFor("source.js"))).toEqual([provider]);
-    expect(provider.onDidInvalidate.calls.count()).toBe(1);
-    expect(changed.calls.count()).toBe(1);
+    assert.deepEqual(registry.getAllProvidersForEditor(editorFor("source.js")), [provider]);
+    assert.equal(provider.onDidInvalidate.mock.callCount(), 1);
+    assert.equal(changed.mock.callCount(), 1);
 
     const editor = editorFor("source.js");
     emitter.emit("invalidate", { editor });
-    expect(invalidated.calls.count()).toBe(1);
-    expect(invalidated.calls.mostRecent().args[0]).toEqual({ provider, editor });
+    assert.equal(invalidated.mock.callCount(), 1);
+    assert.deepEqual(invalidated.mock.calls.at(-1).arguments[0], { provider, editor });
 
     first.dispose();
     first.dispose();
-    expect(registry.getAllProvidersForEditor(editor)).toEqual([provider]);
-    expect(changed.calls.count()).toBe(1);
+    assert.deepEqual(registry.getAllProvidersForEditor(editor), [provider]);
+    assert.equal(changed.mock.callCount(), 1);
     emitter.emit("invalidate", {});
-    expect(invalidated.calls.count()).toBe(2);
+    assert.equal(invalidated.mock.callCount(), 2);
 
     second.dispose();
-    expect(registry.getAllProvidersForEditor(editor)).toEqual([]);
-    expect(changed.calls.count()).toBe(2);
+    assert.deepEqual(registry.getAllProvidersForEditor(editor), []);
+    assert.equal(changed.mock.callCount(), 2);
     emitter.emit("invalidate", {});
-    expect(invalidated.calls.count()).toBe(2);
+    assert.equal(invalidated.mock.callCount(), 2);
   });
 
-  it("releases a duplicate provider's subscription when the registry is disposed", () => {
+  it("releases a duplicate provider's subscription when the registry is disposed", (t) => {
     const subscription = emitter.on("invalidate", () => {});
-    spyOn(subscription, "dispose").and.callThrough();
+    t.mock.method(subscription, "dispose");
     const provider = { inlayHints: () => [], onDidInvalidate: () => subscription };
     const first = registry.addProvider(provider);
     const second = registry.addProvider(provider);
 
     registry.dispose();
-    expect(subscription.dispose.calls.count()).toBe(1);
+    assert.equal(subscription.dispose.mock.callCount(), 1);
     first.dispose();
     second.dispose();
-    expect(subscription.dispose.calls.count()).toBe(1);
+    assert.equal(subscription.dispose.mock.callCount(), 1);
   });
 
   it("reads changing grammar scopes and keeps equal priorities in registration order", () => {
@@ -82,14 +82,14 @@ describe("ProviderRegistry", () => {
     registry.addProvider(first);
     registry.addProvider(second);
 
-    expect(registry.getAllProvidersForEditor(editorFor("source.js"))).toEqual([
+    assert.deepEqual(registry.getAllProvidersForEditor(editorFor("source.js")), [
       first,
       second,
       fallback,
     ]);
     scopes = ["source.python"];
-    expect(registry.getAllProvidersForEditor(editorFor("source.js"))).toEqual([second, fallback]);
-    expect(registry.getAllProvidersForEditor(editorFor("source.python"))).toEqual([
+    assert.deepEqual(registry.getAllProvidersForEditor(editorFor("source.js")), [second, fallback]);
+    assert.deepEqual(registry.getAllProvidersForEditor(editorFor("source.python")), [
       first,
       fallback,
     ]);

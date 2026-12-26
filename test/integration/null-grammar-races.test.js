@@ -1,3 +1,10 @@
+const { describe, beforeEach, afterEach, it } = require("node:test");
+let tick;
+beforeEach((t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"] });
+  tick = (ms) => t.mock.timers.tick(ms);
+});
+const assert = require("node:assert/strict");
 const path = require("node:path");
 const { CompositeDisposable } = require("lumine");
 
@@ -19,7 +26,7 @@ describe("inlay hints without a grammar", () => {
     editor.setText("example");
     editor.setGrammar(lumine.grammars.nullGrammar);
     lumine.config.set("inlay-hints.enabled", true);
-    const pack = await lumine.packages.activatePackage(path.join(__dirname, ".."));
+    const pack = await lumine.packages.activatePackage(path.join(__dirname, "../.."));
     mainModule = pack.mainModule;
     manager = mainModule.manager;
     disposables = new CompositeDisposable();
@@ -31,72 +38,81 @@ describe("inlay hints without a grammar", () => {
     editor.destroy();
   });
 
-  it("does not ask providers for a newly attached None editor or its edits", async () => {
-    const analyze = jasmine.createSpy("analyze source").and.callFake(() => {
+  it("does not ask providers for a newly attached None editor or its edits", async (t) => {
+    const analyze = t.mock.fn(() => {
       editor.getText();
       return hint("active");
     });
     register(analyze);
     editor.insertText("more");
-    advanceClock(editor.getBuffer().stoppedChangingDelay + 200);
+    tick(editor.getBuffer().stoppedChangingDelay + 200);
     await settle();
-    expect(analyze).not.toHaveBeenCalled();
-    expect(labels()).toEqual([]);
+    assert.equal(analyze.mock.callCount(), 0);
+    assert.deepEqual(labels(), []);
 
     editor.setGrammar(grammar);
     await settle();
-    expect(analyze).toHaveBeenCalled();
-    expect(labels()).toEqual(["active"]);
+    assert.ok(analyze.mock.callCount() > 0);
+    assert.deepEqual(labels(), ["active"]);
   });
 
-  it("resumes before an older request resolves and rejects that request's late hints", async () => {
+  it("resumes before an older request resolves and rejects that request's late hints", async (t) => {
     let resolveOld;
     const oldRequest = new Promise((resolve) => (resolveOld = resolve));
-    const analyze = jasmine.createSpy("analyze").and.returnValues(oldRequest, hint("new"));
+    const analyze = t.mock.fn(
+      (
+        (values) => () =>
+          values.shift()
+      )([oldRequest, hint("new")]),
+    );
     register(analyze);
     editor.setGrammar(grammar);
-    expect(analyze.calls.count()).toBe(1);
+    assert.equal(analyze.mock.callCount(), 1);
     editor.setGrammar(lumine.grammars.nullGrammar);
-    expect(labels()).toEqual([]);
+    assert.deepEqual(labels(), []);
     editor.setGrammar(grammar);
     await settle();
-    expect(analyze.calls.count()).toBe(2);
-    expect(labels()).toEqual(["new"]);
+    assert.equal(analyze.mock.callCount(), 2);
+    assert.deepEqual(labels(), ["new"]);
     resolveOld(hint("old"));
     await settle();
-    expect(labels()).toEqual(["new"]);
+    assert.deepEqual(labels(), ["new"]);
   });
 
-  it("stops a provider batch when an earlier provider selects None synchronously", async () => {
+  it("stops a provider batch when an earlier provider selects None synchronously", async (t) => {
     let suspend = true;
-    const first = jasmine.createSpy("first provider").and.callFake(() => {
+    const first = t.mock.fn(() => {
       if (suspend) {
         suspend = false;
         editor.setGrammar(lumine.grammars.nullGrammar);
       }
       return hint("first");
     });
-    const second = jasmine.createSpy("second provider").and.returnValue([]);
+    const second = t.mock.fn(
+      ((value) => () => {
+        return value;
+      })([]),
+    );
     register(first);
     register(second);
     editor.setGrammar(grammar);
     await settle();
-    expect(first.calls.count()).toBe(1);
-    expect(second).not.toHaveBeenCalled();
-    expect(labels()).toEqual([]);
+    assert.equal(first.mock.callCount(), 1);
+    assert.equal(second.mock.callCount(), 0);
+    assert.deepEqual(labels(), []);
 
     editor.setGrammar(grammar);
     await settle();
-    expect(first.calls.count()).toBe(2);
-    expect(second.calls.count()).toBe(1);
-    expect(labels()).toEqual(["first"]);
+    assert.equal(first.mock.callCount(), 2);
+    assert.equal(second.mock.callCount(), 1);
+    assert.deepEqual(labels(), ["first"]);
   });
 
-  it("retires a hint created while a decoration callback selects None", async () => {
+  it("retires a hint created while a decoration callback selects None", async (t) => {
     const decorate = editor.decorateMarker.bind(editor);
     let retired;
     let suspend = true;
-    spyOn(editor, "decorateMarker").and.callFake((marker, properties) => {
+    t.mock.method(editor, "decorateMarker", (marker, properties) => {
       const decoration = decorate(marker, properties);
       if (suspend && properties.class?.startsWith("inlay-hints")) {
         suspend = false;
@@ -108,11 +124,11 @@ describe("inlay hints without a grammar", () => {
     register(() => hint("active"));
     editor.setGrammar(grammar);
     await settle();
-    expect(retired).toBeDefined();
-    expect(retired.isDestroyed()).toBeTrue();
-    expect(labels()).toEqual([]);
+    assert.notEqual(retired, undefined);
+    assert.equal(retired.isDestroyed(), true);
+    assert.deepEqual(labels(), []);
     editor.setGrammar(grammar);
     await settle();
-    expect(labels()).toEqual(["active"]);
+    assert.deepEqual(labels(), ["active"]);
   });
 });
