@@ -24,6 +24,7 @@
     "lib",
     "menus",
     "test/integration",
+    "test/helpers",
     "styles"
   ],
   "scripts": {

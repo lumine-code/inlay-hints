@@ -1,6 +1,6 @@
 const { describe, beforeEach, afterEach, it } = require("node:test");
 const assert = require("node:assert/strict");
-const setFixtureText = require("./set-fixture-text");
+const setFixtureText = require("../helpers/set-fixture-text");
 const { isDeepStrictEqual } = require("node:util");
 const path = require("node:path");
 
