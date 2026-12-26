@@ -1,10 +1,6 @@
 const { describe, beforeEach, afterEach, it } = require("node:test");
-let tick;
-beforeEach((t) => {
-  t.mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"] });
-  tick = (ms) => t.mock.timers.tick(ms);
-});
 const assert = require("node:assert/strict");
+const setFixtureText = require("./set-fixture-text");
 const os = require("os");
 const path = require("path");
 const { CompositeDisposable, Emitter } = require("lumine");
@@ -44,8 +40,7 @@ describe("inlay-hints", () => {
     lumine.notifications.clear();
 
     editor = await lumine.workspace.open(path.join(os.tmpdir(), "inlay-hints-example.js"));
-    editor.setText("const sum = add(first, second);\n\nlet x = 5;\n");
-    tick(editor.getBuffer().stoppedChangingDelay + 1);
+    await setFixtureText(editor, "const sum = add(first, second);\n\nlet x = 5;\n");
 
     const pack = await lumine.packages.activatePackage(packageRoot);
     mainModule = pack.mainModule;
@@ -413,7 +408,7 @@ describe("ViewportTracker", () => {
     workspaceElement.style.height = "400px";
     globalThis.attachToDOM(workspaceElement);
     editor = await lumine.workspace.open(path.join(os.tmpdir(), "viewport-tracker-example.js"));
-    editor.setText("x\n".repeat(300));
+    await setFixtureText(editor, "x\n".repeat(300));
   });
 
   afterEach(() => {
@@ -421,7 +416,8 @@ describe("ViewportTracker", () => {
     for (const open of lumine.workspace.getTextEditors()) open.destroy();
   });
 
-  it("emits a clamped buffer-row range once scrolling settles", async () => {
+  it("emits a clamped buffer-row range once scrolling settles", async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
     viewportTracker = new ViewportTracker();
     viewportTracker.watchEditor(editor);
     const events = [];
@@ -429,7 +425,7 @@ describe("ViewportTracker", () => {
     const element = editor.getElement();
     element.setScrollTop(100 * element.component.getLineHeight());
     assert.ok(events.length === 0);
-    tick(150);
+    t.mock.timers.tick(150);
     assert.equal(events.length, 1);
     assert.equal(events[0].editor, editor);
     const [start, end] = events[0].range;
@@ -452,7 +448,8 @@ describe("ViewportTracker", () => {
     hidden.destroy();
   });
 
-  it("emits when the buffer stops changing", async () => {
+  it("emits when the buffer stops changing", async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
     viewportTracker = new ViewportTracker();
     viewportTracker.watchEditor(editor);
     const events = [];
@@ -464,7 +461,7 @@ describe("ViewportTracker", () => {
       ],
       "y",
     );
-    tick(editor.getBuffer().stoppedChangingDelay + 1);
+    t.mock.timers.tick(editor.getBuffer().stoppedChangingDelay + 1);
     assert.equal(events.length, 1);
     assert.ok(events[0].range[0] === 0);
   });

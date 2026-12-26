@@ -1,10 +1,6 @@
 const { describe, beforeEach, afterEach, it } = require("node:test");
-let tick;
-beforeEach((t) => {
-  t.mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"] });
-  tick = (ms) => t.mock.timers.tick(ms);
-});
 const assert = require("node:assert/strict");
+const setFixtureText = require("./set-fixture-text");
 const os = require("os");
 const path = require("path");
 const { CompositeDisposable, Emitter } = require("lumine");
@@ -46,8 +42,7 @@ describe("inlay-hints reconciliation", () => {
     globalThis.attachToDOM(workspaceElement);
     disposables = new CompositeDisposable();
     editor = await lumine.workspace.open(path.join(os.tmpdir(), "inlay-hints-reconciliation.js"));
-    editor.setText("const sum = add(first, second);\n\nlet x = 5;\n");
-    tick(editor.getBuffer().stoppedChangingDelay + 1);
+    await setFixtureText(editor, "const sum = add(first, second);\n\nlet x = 5;\n");
 
     const pack = await lumine.packages.activatePackage(packageRoot);
     mainModule = pack.mainModule;

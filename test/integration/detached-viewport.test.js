@@ -1,10 +1,6 @@
 const { describe, beforeEach, afterEach, it } = require("node:test");
-let tick;
-beforeEach((t) => {
-  t.mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"] });
-  tick = (ms) => t.mock.timers.tick(ms);
-});
 const assert = require("node:assert/strict");
+const setFixtureText = require("./set-fixture-text");
 const { isDeepStrictEqual } = require("node:util");
 const path = require("node:path");
 
@@ -25,12 +21,14 @@ describe("Viewport tracking across editor windows", () => {
     editor = await lumine.workspace.open();
     element = editor.getElement();
     element.setUpdatedSynchronously(true);
-    editor.setText("x\n".repeat(300));
-    tick(editor.getBuffer().stoppedChangingDelay + 1);
+    await setFixtureText(editor, "x\n".repeat(300));
     extra = await lumine.workspace.openEditorWindow({ show: false });
     const pack = await lumine.packages.activatePackage(path.join(__dirname, "../.."));
     tracker = pack.mainModule.manager.tracker;
-    tick(150);
+    await conditionPromise(
+      () => tracker.states.get(editor).timer == null,
+      "initial viewport check",
+    );
   });
 
   afterEach(async () => {
