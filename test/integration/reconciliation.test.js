@@ -307,11 +307,51 @@ describe("inlay-hints reconciliation", () => {
 
   it("truncates labels without splitting an emoji's surrogate pair", async () => {
     lumine.config.set("inlay-hints.maxLabelLength", 2);
-    addProvider(() => [hintAt(0, 11, "x😀y")]);
+    addProvider(() => [hintAt(0, 11, "x😀" + "y".repeat(100000))]);
     await microtasks();
     const span = editor.getElement().querySelector(".line .inlay-hints");
 
     assert.equal(contentAt(span, "::before"), "x😀…");
+  });
+
+  it("coalesces provider invalidations while a tab is hidden and refreshes it on reveal", async () => {
+    let calls = 0;
+    let label = "initial";
+    const pane = lumine.workspace.paneForItem(editor);
+    const provider = addProvider((target) => {
+      if (target !== editor) return [];
+      calls++;
+      return [hintAt(0, 4, label)];
+    });
+    await conditionPromise(() => entries()[0]?.label === "initial", "initial hint");
+    await lumine.workspace.open();
+    await conditionPromise(() => !editor.getElement().isVisible(), "inactive tab");
+    calls = 0;
+    for (let i = 0; i < 5; i++) {
+      label = "updated " + i;
+      provider.invalidate();
+    }
+    await microtasks();
+    assert.equal(calls, 0);
+    pane.activateItem(editor);
+    await conditionPromise(() => entries()[0]?.label === "updated 4", "latest visible hint");
+    assert.equal(calls, 1);
+  });
+
+  it("leaves offscreen labels untouched during a viewport refresh and rechecks them after edits", async (t) => {
+    const provider = addProvider(() => [hintAt(0, 4, "first"), hintAt(2, 4, "last")]);
+    await microtasks();
+    const last = entries().find((entry) => entry.label === "last");
+    const label = t.mock.method(manager, "labelFor");
+    await manager.fetch(stateFor(), [0, 0]);
+    assert.equal(label.mock.callCount(), 1);
+    assert.ok(entries().includes(last));
+    editor.getBuffer().insert([1, 0], "inserted\n");
+    await manager.fetch(stateFor(), [0, 0]);
+    assert.equal(last.marker.getStartBufferPosition().row, 3);
+    assert.ok(entries().includes(last));
+    provider.dispose();
+    assert.equal(entries().length, 0);
   });
 
   it("preserves CSS control characters, quotes and backslashes in labels", async () => {
