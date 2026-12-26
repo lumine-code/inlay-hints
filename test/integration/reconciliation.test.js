@@ -154,7 +154,7 @@ describe("inlay-hints reconciliation", () => {
     // be rejected while the user is still typing.
     await microtasks();
 
-    assert.ok(stateFor().hints.size === 0);
+    assert.equal(stateFor().hints.size, 0);
   });
 
   it("refetches path-dependent hints after a rename with unchanged text and grammar", async () => {
@@ -217,7 +217,7 @@ describe("inlay-hints reconciliation", () => {
     await microtasks();
 
     assert.equal(entries().length, 1);
-    assert.ok(entries()[0].marker.getStartBufferPosition().row === 0);
+    assert.equal(entries()[0].marker.getStartBufferPosition().row, 0);
   });
 
   it("renders distinct labels supplied at the same anchor", async () => {
@@ -339,8 +339,8 @@ describe("inlay-hints reconciliation", () => {
     await microtasks();
 
     assert.equal(render.mock.callCount(), 0);
-    assert.ok(state.hints.size === 0);
-    assert.ok(manager.states.size === 0);
+    assert.equal(state.hints.size, 0);
+    assert.equal(manager.states.size, 0);
     assert.equal(editor.getElement().querySelector(".line .inlay-hints"), null);
   });
 });

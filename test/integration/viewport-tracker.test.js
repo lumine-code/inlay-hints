@@ -95,8 +95,8 @@ describe("ViewportTracker layout changes", () => {
       [0, 1],
       [200, 1],
     ]);
-    assert.ok(editor.getElement().getScrollTop() === 0);
-    assert.ok(events.length === 0);
+    assert.equal(editor.getElement().getScrollTop(), 0);
+    assert.equal(events.length, 0);
     t.mock.timers.tick(150);
     assert.equal(events.length, 1);
     assert.deepEqual(events[0].range, tracker.rangeForEditor(editor));
@@ -111,7 +111,7 @@ describe("ViewportTracker layout changes", () => {
     await track();
     const before = tracker.rangeForEditor(editor);
     editor.setSoftWrapped(false);
-    assert.ok(editor.getElement().getScrollTop() === 0);
+    assert.equal(editor.getElement().getScrollTop(), 0);
     t.mock.timers.tick(150);
     assert.equal(events.length, 1);
     assert.ok(events[0].range[1] > before[1]);
@@ -131,7 +131,7 @@ describe("ViewportTracker layout changes", () => {
     request.mock.resetCalls();
     try {
       resizeViewport(2000);
-      assert.ok(element.getScrollTop() === 0);
+      assert.equal(element.getScrollTop(), 0);
       assert.equal(request.mock.callCount(), 0);
       t.mock.timers.tick(150);
       assert.equal(events.length, 1);
@@ -179,7 +179,7 @@ describe("ViewportTracker layout changes", () => {
       priority: 1000,
     });
     editor.getElement().component.updateSync();
-    assert.ok(editor.getElement().getScrollTop() === 0);
+    assert.equal(editor.getElement().getScrollTop(), 0);
     t.mock.timers.tick(150);
     assert.equal(events.length, 1);
     assert.ok(events[0].range[1] > before[1]);
@@ -202,11 +202,11 @@ describe("ViewportTracker layout changes", () => {
     editor.insertText("y");
     assert.equal(editor.lineTextForBufferRow(0), "yx");
     t.mock.timers.tick(editor.getBuffer().stoppedChangingDelay + 1);
-    assert.ok(events.length === 0);
+    assert.equal(events.length, 0);
     assert.equal(readRange.mock.callCount(), 0);
     element.style.removeProperty("display");
     component.didShow();
-    assert.ok(events.length === 0);
+    assert.equal(events.length, 0);
     t.mock.timers.tick(150);
     assert.equal(events.length, 1);
     assert.deepEqual(events[0].range, before);
@@ -252,7 +252,7 @@ describe("ViewportTracker layout changes", () => {
       assert.equal(geometry.mock.callCount(), 1);
       editor.getFirstVisibleScreenRow.mock.mockImplementation(() => 150);
       editor.getLastVisibleScreenRow.mock.mockImplementation(() => 170);
-      assert.ok(events.length === 0);
+      assert.equal(events.length, 0);
       t.mock.timers.tick(150);
       assert.equal(events.length, 1);
       assert.deepEqual(events[0].range, [100, 220]);
@@ -274,7 +274,7 @@ describe("ViewportTracker layout changes", () => {
       "y",
     );
     t.mock.timers.tick(150);
-    assert.ok(events.length === 0);
+    assert.equal(events.length, 0);
     t.mock.timers.tick(editor.getBuffer().stoppedChangingDelay + 1);
     assert.equal(events.length, 1);
   });
@@ -305,7 +305,7 @@ describe("ViewportTracker layout changes", () => {
     resizeViewport(600);
     await lumine.packages.deactivatePackage("inlay-hints");
     t.mock.timers.tick(150);
-    assert.ok(events.length === 0);
+    assert.equal(events.length, 0);
     assert.ok(disposeVisibility.mock.callCount() > 0);
     assert.ok(disposeGeometry.mock.callCount() > 0);
   });

@@ -1,7 +1,6 @@
 const { describe, beforeEach, afterEach, it } = require("node:test");
 const assert = require("node:assert/strict");
 const setFixtureText = require("../helpers/set-fixture-text");
-const { isDeepStrictEqual } = require("node:util");
 const path = require("node:path");
 
 describe("Viewport tracking across editor windows", () => {
@@ -56,10 +55,9 @@ describe("Viewport tracking across editor windows", () => {
     const catchUp = destinationTimers.mock.calls.find((call) => call.result === timer);
     assert.equal(catchUp?.arguments[1], 150);
     catchUp?.arguments[0]();
-    assert.deepEqual(
-      stale.mock.calls.map((call) => call.arguments),
-      [[{ editor, range: tracker.rangeForEditor(editor) }]],
-    );
+    assert.deepEqual(globalThis.callArgs(stale), [
+      [{ editor, range: tracker.rangeForEditor(editor) }],
+    ]);
   });
 
   it("cancels source scroll and geometry checks across a round trip", async (t) => {
@@ -77,9 +75,7 @@ describe("Viewport tracking across editor windows", () => {
     const stale = t.mock.fn();
     tracker.onDidBecomeStale(stale);
     await moveToExtraWindow();
-    assert.ok(
-      clearSourceTimeout.mock.calls.some((call) => isDeepStrictEqual(call.arguments, [pending])),
-    );
+    globalThis.assertCalledWith(clearSourceTimeout, pending);
 
     await lumine.workspace.movePaneItem(editor, { targetPane: originalPane });
     stale.mock.resetCalls();

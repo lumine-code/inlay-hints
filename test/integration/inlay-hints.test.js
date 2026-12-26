@@ -169,7 +169,7 @@ describe("inlay-hints", () => {
     hints = null;
     manager.fetch(stateFor(), [0, 1]);
     await microtasks();
-    assert.ok(stateFor().hints.size === 0);
+    assert.equal(stateFor().hints.size, 0);
   });
 
   it("keeps the hints on screen when a provider fails transiently", async () => {
@@ -205,7 +205,7 @@ describe("inlay-hints", () => {
   });
 
   it("fetches for a provider registered after the editor was open", async () => {
-    assert.ok(stateFor().hints.size === 0);
+    assert.equal(stateFor().hints.size, 0);
     addProvider({ inlayHints: () => [hintAt(0, 11, ": number")] });
     await microtasks();
     assert.equal(stateFor().hints.size, 1);
@@ -222,7 +222,7 @@ describe("inlay-hints", () => {
     assert.equal(stateFor().hints.size, 1);
     subscription.dispose();
     await microtasks();
-    assert.ok(stateFor().hints.size === 0);
+    assert.equal(stateFor().hints.size, 0);
   });
 
   it("honors a per-language scoped disable without asking the provider", async () => {
@@ -236,8 +236,8 @@ describe("inlay-hints", () => {
       },
     });
     await microtasks();
-    assert.ok(calls.length === 0);
-    assert.ok(stateFor().hints.size === 0);
+    assert.equal(calls.length, 0);
+    assert.equal(stateFor().hints.size, 0);
   });
 
   it("reacts immediately to a scoped-only setting change", async () => {
@@ -248,7 +248,7 @@ describe("inlay-hints", () => {
     const rootScope = editor.getRootScopeDescriptor().getScopesArray()[0];
     lumine.config.set("inlay-hints.enabled", false, { scopeSelector: `.${rootScope}` });
     await microtasks();
-    assert.ok(stateFor().hints.size === 0);
+    assert.equal(stateFor().hints.size, 0);
   });
 
   describe("the commands", () => {
@@ -259,7 +259,7 @@ describe("inlay-hints", () => {
       lumine.commands.dispatch(lumine.workspace.getElement(), "inlay-hints:toggle");
       await microtasks();
       assert.equal(lumine.config.get("inlay-hints.enabled"), false);
-      assert.ok(stateFor().hints.size === 0);
+      assert.equal(stateFor().hints.size, 0);
     });
 
     it("warns when the language keeps a setting of its own", async () => {
@@ -416,7 +416,7 @@ describe("ViewportTracker", () => {
     for (const open of lumine.workspace.getTextEditors()) open.destroy();
   });
 
-  it("emits a clamped buffer-row range once scrolling settles", async (t) => {
+  it("emits a clamped buffer-row range once scrolling settles", (t) => {
     t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
     viewportTracker = new ViewportTracker();
     viewportTracker.watchEditor(editor);
@@ -424,7 +424,7 @@ describe("ViewportTracker", () => {
     viewportTracker.onDidBecomeStale((event) => events.push(event));
     const element = editor.getElement();
     element.setScrollTop(100 * element.component.getLineHeight());
-    assert.ok(events.length === 0);
+    assert.equal(events.length, 0);
     t.mock.timers.tick(150);
     assert.equal(events.length, 1);
     assert.equal(events[0].editor, editor);
@@ -442,13 +442,13 @@ describe("ViewportTracker", () => {
     hidden.setText("x\n".repeat(300));
     assert.ok(!(hidden.getFirstVisibleScreenRow() > 0));
     const [start, end] = viewportTracker.rangeForEditor(hidden);
-    assert.ok(start === 0);
+    assert.equal(start, 0);
     assert.equal(Number.isFinite(end), true);
     assert.ok(end > 0);
     hidden.destroy();
   });
 
-  it("emits when the buffer stops changing", async (t) => {
+  it("emits when the buffer stops changing", (t) => {
     t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
     viewportTracker = new ViewportTracker();
     viewportTracker.watchEditor(editor);
@@ -463,6 +463,6 @@ describe("ViewportTracker", () => {
     );
     t.mock.timers.tick(editor.getBuffer().stoppedChangingDelay + 1);
     assert.equal(events.length, 1);
-    assert.ok(events[0].range[0] === 0);
+    assert.equal(events[0].range[0], 0);
   });
 });
