@@ -75,6 +75,103 @@ describe("inlay-hints reconciliation", () => {
     return provider;
   }
 
+  function observeUpdates() {
+    const updates = [];
+    disposables.add(
+      editor.onDidUpdateDecorations(() => {
+        updates.push(entries().map((entry) => entry.label));
+      }),
+    );
+    return updates;
+  }
+
+  for (const synchronous of [true, false]) {
+    it(`publishes complete hint sets with synchronous rendering ${synchronous ? "on" : "off"}`, async () => {
+      editor.getElement().setUpdatedSynchronously(synchronous);
+      const updates = observeUpdates();
+      let hints = [hintAt(0, 1, "one"), hintAt(0, 3, "two")];
+      const provider = addProvider(() => hints);
+      await microtasks();
+      const kept = entries()[0].marker;
+      provider.invalidate();
+      await microtasks();
+      assert.deepEqual(updates, [["one", "two"]]);
+
+      hints = [hints[0], hintAt(0, 5, "three")];
+      provider.invalidate();
+      await microtasks();
+      assert.equal(entries()[0].marker, kept);
+      provider.dispose();
+      assert.deepEqual(updates, [["one", "two"], ["one", "three"], []]);
+      assert.ok(kept.isDestroyed());
+    });
+  }
+
+  it("discards all unpublished markers when a decoration callback removes the provider", async () => {
+    let hints = [hintAt(0, 1, "initial")];
+    const provider = addProvider(() => hints);
+    await microtasks();
+    const layer = stateFor().layer;
+    const updates = observeUpdates();
+    let added = 0;
+    disposables.add(
+      editor.onDidAddDecoration(() => {
+        if (++added === 2) provider.dispose();
+      }),
+    );
+    hints = [hintAt(0, 2, "second"), hintAt(0, 3, "third")];
+    provider.invalidate();
+    await microtasks();
+    assert.equal(added, 2);
+    assert.equal(layer.getMarkerCount(), 0);
+    assert.deepEqual(updates, [[]]);
+  });
+
+  it("keeps live hints when a removal invalidates an in-progress replacement", async () => {
+    const kept = hintAt(0, 3, "kept");
+    const latest = Promise.withResolvers();
+    let response = [hintAt(0, 1, "old"), kept];
+    const provider = addProvider(() => response);
+    await microtasks();
+    const updates = observeUpdates();
+    disposables.add(
+      editor.onDidRemoveDecoration(() => {
+        if (response === latest.promise) return;
+        response = latest.promise;
+        provider.invalidate();
+      }),
+    );
+    response = [hintAt(0, 1, "stale"), kept];
+    provider.invalidate();
+    await microtasks();
+    assert.deepEqual(updates, [["kept"]]);
+    assert.equal(stateFor().layer.getMarkerCount(), 1);
+    latest.resolve([hintAt(0, 1, "new"), kept]);
+    await microtasks();
+    assert.deepEqual(updates, [["kept"], ["new", "kept"]]);
+  });
+
+  it("does not leave an untracked label when a provider disappears during a clear", async () => {
+    const first = addProvider(() => [hintAt(0, 1, "first"), hintAt(0, 3, "old")]);
+    const latest = Promise.withResolvers();
+    let response = [hintAt(0, 3, "other")];
+    addProvider(() => response);
+    await microtasks();
+    const layer = stateFor().layer;
+    response = latest.promise;
+    disposables.add(editor.onDidRemoveDecoration(() => first.dispose()));
+    manager.clear(stateFor());
+    assert.equal(entries().length, 0);
+    assert.equal(layer.getMarkerCount(), 0);
+    latest.resolve([hintAt(0, 3, "current")]);
+    await microtasks();
+    assert.deepEqual(
+      entries().map((entry) => entry.label),
+      ["current"],
+    );
+    assert.equal(stateFor().layer.getMarkerCount(), 1);
+  });
+
   it("replaces a touched marker when the provider returns the same hint", async () => {
     const provider = addProvider(() => [hintAt(0, 11, ": number")]);
     await microtasks();
