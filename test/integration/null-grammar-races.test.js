@@ -1,9 +1,4 @@
 const { describe, beforeEach, afterEach, it } = require("node:test");
-let tick;
-beforeEach((t) => {
-  t.mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"] });
-  tick = (ms) => t.mock.timers.tick(ms);
-});
 const assert = require("node:assert/strict");
 const path = require("node:path");
 const { CompositeDisposable } = require("lumine");
@@ -44,8 +39,14 @@ describe("inlay hints without a grammar", () => {
       return hint("active");
     });
     register(analyze);
+    const stopped = new Promise((resolve) => {
+      const subscription = editor.onDidStopChanging(() => {
+        subscription.dispose();
+        resolve();
+      });
+    });
     editor.insertText("more");
-    tick(editor.getBuffer().stoppedChangingDelay + 200);
+    await stopped;
     await settle();
     assert.equal(analyze.mock.callCount(), 0);
     assert.deepEqual(labels(), []);
