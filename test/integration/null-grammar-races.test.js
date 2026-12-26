@@ -60,12 +60,7 @@ describe("inlay hints without a grammar", () => {
   it("resumes before an older request resolves and rejects that request's late hints", async (t) => {
     let resolveOld;
     const oldRequest = new Promise((resolve) => (resolveOld = resolve));
-    const analyze = t.mock.fn(
-      (
-        (values) => () =>
-          values.shift()
-      )([oldRequest, hint("new")]),
-    );
+    const analyze = t.mock.fn(globalThis.mockResult.sequence([oldRequest, hint("new")]));
     register(analyze);
     editor.setGrammar(grammar);
     assert.equal(analyze.mock.callCount(), 1);
@@ -89,11 +84,7 @@ describe("inlay hints without a grammar", () => {
       }
       return hint("first");
     });
-    const second = t.mock.fn(
-      ((value) => () => {
-        return value;
-      })([]),
-    );
+    const second = t.mock.fn(globalThis.mockResult.value([]));
     register(first);
     register(second);
     editor.setGrammar(grammar);

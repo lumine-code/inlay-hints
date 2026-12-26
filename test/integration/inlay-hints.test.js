@@ -75,11 +75,7 @@ describe("inlay-hints", () => {
 
   it("clears hints and suspends providers for None until a grammar is selected", async (t) => {
     const grammar = editor.getGrammar();
-    const inlayHints = t.mock.fn(
-      ((value) => () => {
-        return value;
-      })([hintAt(0, 11, ": number")]),
-    );
+    const inlayHints = t.mock.fn(globalThis.mockResult.value([hintAt(0, 11, ": number")]));
     addProvider({ inlayHints });
     await microtasks();
     assert.equal(entries().length, 1);

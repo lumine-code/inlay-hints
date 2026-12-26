@@ -121,11 +121,7 @@ describe("ViewportTracker layout changes", () => {
     t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
     const mainModule = await track();
     lumine.config.set("inlay-hints.enabled", true);
-    const request = t.mock.fn(
-      ((value) => () => {
-        return value;
-      })([]),
-    );
+    const request = t.mock.fn(globalThis.mockResult.value([]));
     const provider = mainModule.consumeInlayHints({ inlayHints: request });
     const before = tracker.rangeForEditor(editor);
     request.mock.resetCalls();
@@ -218,27 +214,11 @@ describe("ViewportTracker layout changes", () => {
     workspaceElement.remove();
     assert.equal(element.isVisible(), false);
     const geometry = t.mock.method(element, "onDidChangeScrollGeometry");
-    t.mock.method(
-      editor,
-      "getFirstVisibleScreenRow",
-      ((value) => () => {
-        return value;
-      })(Number.NaN),
-    );
-    t.mock.method(
-      editor,
-      "getLastVisibleScreenRow",
-      ((value) => () => {
-        return value;
-      })(Number.NaN),
-    );
+    t.mock.method(editor, "getFirstVisibleScreenRow", globalThis.mockResult.value(Number.NaN));
+    t.mock.method(editor, "getLastVisibleScreenRow", globalThis.mockResult.value(Number.NaN));
     const mainModule = await track();
     lumine.config.set("inlay-hints.enabled", true);
-    const request = t.mock.fn(
-      ((value) => () => {
-        return value;
-      })([]),
-    );
+    const request = t.mock.fn(globalThis.mockResult.value([]));
     const provider = mainModule.consumeInlayHints({ inlayHints: request });
     try {
       assert.deepEqual(request.mock.calls.at(-1).arguments.slice(0, 2), [editor, [0, 50]]);
