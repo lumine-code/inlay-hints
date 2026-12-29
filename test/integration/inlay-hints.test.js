@@ -114,6 +114,28 @@ describe("inlay-hints", () => {
     assert.equal(entries()[0].marker.getBufferRange().toString(), "[(2, 9) - (2, 10)]");
   });
 
+  it("keeps inline and end-of-line hints aligned with the line numbers", async () => {
+    const element = editor.getElement();
+    element.style.fontSize = "14px";
+    element.style.lineHeight = "21px";
+    element.component.measureDimensions();
+    element.component.updateSync();
+    addProvider({ inlayHints: () => [hintAt(0, 11, ": number"), hintAt(2, 10, " -> int")] });
+    await microtasks();
+
+    for (const selector of [".inlay-hints", ".inlay-hints-after"]) {
+      const hint = element.querySelector(`.line ${selector}`);
+      assert.ok(hint.getBoundingClientRect().width > editor.getDefaultCharWidth());
+    }
+    for (const row of [0, 1, 2, 3]) {
+      const line = element.querySelector(`.line[data-screen-row="${row}"]`);
+      const number = element.querySelector(`.line-number[data-screen-row="${row}"]`);
+      const { top, height } = line.getBoundingClientRect();
+      assert.equal(height, editor.getLineHeightInPixels());
+      assert.equal(top, number.getBoundingClientRect().top);
+    }
+  });
+
   it("truncates labels beyond maxLabelLength", async () => {
     lumine.config.set("inlay-hints.maxLabelLength", 5);
     addProvider({ inlayHints: () => [hintAt(0, 6, "abcdefgh")] });

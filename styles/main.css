@@ -7,6 +7,9 @@
   padding: 0 0.3em;
   border-radius: 3px;
   font-size: 0.85em;
+  /* The smaller font shares the code baseline. Inheriting a fixed line
+     height can add a pixel below it and shift every following row. */
+  line-height: 0;
   font-style: normal;
   font-weight: normal;
   color: var(--text-color-subtle);
