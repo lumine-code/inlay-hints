@@ -161,7 +161,29 @@ describe("inlay-hints", () => {
     assert.equal(state.hints.size, 2);
     for (const [key, entry] of state.hints) {
       assert.equal(entry, before.get(key));
+      assert.ok(Object.isFrozen(entry.properties.style));
       assert.equal(entry.marker.isDestroyed(), false);
+    }
+  });
+
+  it("publishes new immutable styles for changed labels without altering a previous paint", async () => {
+    let label = ": first";
+    const provider = addProvider({
+      inlayHints: () => [hintAt(0, 11, label), hintAt(2, 10, label)],
+    });
+    await microtasks();
+    const original = entries().map(({ properties }) => properties.style);
+    label = ": next";
+    provider.invalidate();
+    await microtasks();
+    const current = entries().map(({ properties }) => properties.style);
+    assert.equal(current.length, 2);
+    for (const key of ["--inlay-hints-text", "--inlay-hints-after-text"]) {
+      const before = original.find((style) => key in style);
+      const after = current.find((style) => key in style);
+      assert.ok(Object.isFrozen(before) && Object.isFrozen(after));
+      assert.equal(before[key], '": first"');
+      assert.equal(after[key], '": next"');
     }
   });
 
@@ -318,7 +340,33 @@ describe("inlay-hints", () => {
       calls.length = 0;
       lumine.commands.dispatch(editor.getElement(), "inlay-hints:refresh");
       await microtasks();
-      assert.deepEqual(calls, [editor]);
+      assert.equal(calls.length, 1);
+      assert.ok(calls[0] === editor);
+    });
+
+    it("refreshes a deliberately targeted hidden editor without measuring it", async (t) => {
+      const calls = [];
+      let label = ": first";
+      addProvider({
+        inlayHints: (target, range) => {
+          if (target !== editor) return [];
+          calls.push(range);
+          return [hintAt(0, 2, label)];
+        },
+      });
+      await microtasks();
+      const previous = calls.at(-1);
+      const other = await lumine.workspace.open();
+      await conditionPromise(() => !editor.getElement().isVisible(), "inactive tab");
+      const read = t.mock.method(editor, "getVisibleBufferRowRange");
+      calls.length = 0;
+      label = ": next";
+      lumine.commands.dispatch(editor.getElement(), "inlay-hints:refresh");
+      await microtasks();
+      assert.deepEqual(calls, [previous]);
+      assert.equal(read.mock.callCount(), 0);
+      assert.equal(entries()[0].label, label);
+      assert.ok(lumine.workspace.getActiveTextEditor() === other);
     });
 
     it("explains why a disabled editor cannot be refreshed", () => {
